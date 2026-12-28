@@ -1,4 +1,5 @@
 # NIFTY 5-Factor Trading Decision System
+**Live app:** https://lucent-concha-fb46e4.netlify.app
 
 Decides **BUY / SELL / STAY OUT** on NIFTY 50 after each day's close, explains why,
 and backtests the rules with costs and risk limits. Simulation only, no real money.
