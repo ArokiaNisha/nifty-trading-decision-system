@@ -51,6 +51,8 @@ table.setStyle(TableStyle([("FONT", (0, 0), (-1, -1), "Helvetica", 9),
 story = [
     P("NIFTY 5-Factor Trading Decision System", title),
     P("Problem 1 (Finance). NIFTY 50 futures, India, daily data 2007-2026. Simulation only."),
+    P('Live app: <link href="https://lucent-concha-fb46e4.netlify.app" color="#1d4ed8">lucent-concha-fb46e4.netlify.app</link>'
+      ' &nbsp; Code: <link href="https://github.com/ArokiaNisha/nifty-trading-decision-system" color="#1d4ed8">github.com/ArokiaNisha/nifty-trading-decision-system</link>'),
     P("Design", head),
     P("Each factor votes +1, 0 or -1 after the close. <b>Total +2 or more: BUY. -2 or less: SELL "
       "(exit, hold cash). Otherwise STAY OUT.</b> Trades fill at the next open with the reason recorded."),
@@ -86,7 +88,8 @@ story = [
       "(history not available to us), news and FII flows (hard to test honestly), machine learning and "
       "weight fitting (too few trades, high overfitting risk)."),
     P("AI log", head),
-    P("<b>Used for:</b> Claude (Anthropic) found the data, proposed the factors and rules, and wrote the "
+    P("<b>Team:</b> directed the work, asked for a strict review and an improvement list (data checks, risk "
+      "audit, costs in sizing), ran the code and published it. <b>AI used for:</b> Claude (Anthropic) found the data, proposed the factors and rules, and wrote the "
       "code, tests, report and this page. <b>What it got wrong:</b> version 1 shorted on bearish scores; "
       "in this market those days were often followed by bounces, and it lost 15% in 2010-18 (kill switch). "
       "It also treats correlated factors as separate votes (not fixed). A second AI review then found two "

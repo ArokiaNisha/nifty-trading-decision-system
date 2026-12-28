@@ -1,87 +1,99 @@
-"""Render docs/demo.mp4, a silent captioned demo, from real outputs. Needs ffmpeg."""
-import base64
-import io
+"""Record docs/demo.mp4: a captioned walk through the real web app.
+
+Needs: pip install playwright, playwright install chromium, and ffmpeg.
+Run `python run.py all` first.
+"""
 import json
-import re
-import shutil
 import subprocess
 import sys
 import tempfile
-import textwrap
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-R = json.loads((ROOT / "outputs" / "results.json").read_text())
-charts = re.findall(r"base64,([^\"]+)", (ROOT / "outputs" / "report.html").read_text(encoding="utf-8"))
+R = json.loads((ROOT / "outputs" / "results.json").read_text())["test"]
+
+OVERLAY = """([text, terminal]) => {
+  const make = (id, css) => { let e = document.getElementById(id);
+    if (!e) { e = document.createElement('div'); e.id = id; document.body.append(e); }
+    e.style.cssText = css; return e; };
+  make('cap', 'position:fixed;left:0;right:0;bottom:0;padding:16px 28px;background:#0b1b33;color:#fff;font:600 21px/1.4 system-ui;z-index:9;min-height:92px').textContent = text;
+  make('term', terminal ? 'position:fixed;left:60px;right:60px;top:70px;padding:22px;background:#111;color:#d7ffd9;font:15px/1.5 monospace;white-space:pre-wrap;border-radius:10px;z-index:8' : 'display:none').textContent = terminal || '';
+  document.body.style.paddingBottom = '120px';
+}"""
 
 
-def run(*args):
-    return subprocess.run([sys.executable, "run.py", *args], cwd=ROOT, capture_output=True,
-                          text=True, check=True).stdout.strip()
+def command(*args):
+    done = subprocess.run([sys.executable, *args], cwd=ROOT, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
 
 
-def slide(path, heading, text="", image=None, mono=False):
-    fig = plt.figure(figsize=(12.8, 7.2), dpi=100, facecolor="white")
-    fig.text(.05, .91, heading, fontsize=26, weight="bold", color="#1d4ed8", va="center")
-    if image is not None:
-        ax = fig.add_axes([.04, .03, .92, .68])
-        ax.imshow(plt.imread(io.BytesIO(base64.b64decode(image)), format="png"))
-        ax.axis("off")
-        fig.text(.05, .80, text, fontsize=16, va="center")
-    elif mono:
-        lines = []
-        for line in text.splitlines():
-            lines += textwrap.wrap(line, 92, subsequent_indent="      ") or [""]
-        fig.text(.05, .81, "\n".join(lines), fontsize=15, family="DejaVu Sans Mono", va="top",
-                 linespacing=1.6, parse_math=False)
-    else:
-        fig.text(.05, .78, text, fontsize=19, va="top", linespacing=1.9, parse_math=False)
-    fig.savefig(path)
-    plt.close(fig)
+def main():
+    tests = command("-m", "pytest", "-q", "-p", "no:cacheprovider")
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+        browser = p.chromium.launch()
+        context = browser.new_context(viewport={"width": 1280, "height": 720},
+                                      record_video_dir=tmp,
+                                      record_video_size={"width": 1280, "height": 720})
+        page = context.new_page()
+        page.goto((ROOT / "outputs" / "dashboard.html").as_uri())
+
+        def say(text, seconds, terminal=None):
+            page.evaluate(OVERLAY, [text, terminal])
+            page.wait_for_timeout(seconds * 1000)
+
+        def click(label):
+            page.get_by_role("button", name=label, exact=True).click()
+
+        def scroll(y):
+            page.evaluate("y => window.scrollTo({top: y, behavior: 'smooth'})", y)
+
+        say("Our system says BUY, SELL or STAY OUT on NIFTY 50 after each day's close, and says why.", 7)
+        say("Five factors each vote +1, 0 or -1. A total of +2 or more means BUY. -2 or less means SELL.", 5)
+        scroll(280)
+        say("Trend, momentum, fear (VIX), market breadth and our own tug-of-war vote.", 8)
+        scroll(0)
+        click("2024 election result")
+        verdict = page.locator("#verdict").inner_text()
+        say(f"4 June 2024, election result day: the system says {verdict}. SELL means exit and hold cash.", 6)
+        scroll(280)
+        say("Every vote comes with the number behind it.", 6)
+        scroll(0)
+        click("March 2020 crash")
+        verdict = page.locator("#verdict").inner_text()
+        say(f"12 March 2020, during the crash: {verdict}.", 5)
+        for _ in range(3):
+            click("Next day")
+            page.wait_for_timeout(1200)
+        click("Backtest results")
+        say("Tested on 2023-2026, data not used to choose the rules. Costs and slippage are included.", 7)
+        say(f"Honest result: {R['ours']['total_return']:+.1%} in total, against {R['buy_hold']['total_return']:+.1%} "
+            "for just holding NIFTY.", 7)
+        scroll(430)
+        say(f"Largest drawdown {R['ours']['max_drawdown']:.1%} against {R['buy_hold']['max_drawdown']:.1%}, "
+            "but we were also invested much less.", 7)
+        say(f"It beats {R['beats_random']:.0%} of randomly timed copies. That is not convincing evidence of an edge.", 7)
+        scroll(900)
+        say("Every trade is listed with its profit and exit reason.", 5)
+        scroll(0)
+        click("Factors")
+        say("Why each factor was chosen, and what the data actually said.", 7)
+        scroll(520)
+        say("Fear (VIX) hurt in all three periods. We report it instead of removing it after the test.", 7)
+        scroll(0)
+        click("Risk rules")
+        say("1.5% planned risk per trade, stop-loss, monthly limits, 15% kill switch. Gaps can still lose more.", 8)
+        say("Tests check look-ahead, costs, gaps and limits.", 6, "> python -m pytest -q\n\n" + tests)
+        say("We could not prove an edge. We built a system that explains every decision and tests itself openly.", 7)
+
+        context.close()
+        video = page.video.path()
+        browser.close()
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", video, "-c:v", "libx264",
+                        "-pix_fmt", "yuv420p", "-crf", "23", "-movflags", "+faststart",
+                        str(ROOT / "docs" / "demo.mp4")], check=True)
 
 
-rows = "Return per year / largest drawdown\n\n" + "period            our system          buy and hold\n" + "\n".join(
-    f"{name:<18}" + "".join(f"{R[k][w]['cagr']:+.1%} / {R[k][w]['max_drawdown']:.1%}".ljust(20)
-                            for w in ("ours", "buy_hold"))
-    for k, name in [("develop", "2010-18"), ("validate", "2019-22"), ("test", "2023-26 (unseen)")])
-
-SLIDES = [
-    (7, dict(heading="NIFTY 5-Factor Decision System",
-             text="Each evening: BUY, SELL or STAY OUT, with the reason.\n\nDaily data 2007-2026. Simulation only.")),
-    (12, dict(heading="Five factors, one vote each",
-              text="1. Trend: price against 50 and 200-day averages\n2. Momentum: 3-month return\n"
-                   "3. Fear: India VIX percentile\n4. Breadth: share of large stocks above 50-day average\n"
-                   "5. Tug-of-war (our own): intraday move minus overnight move\n\n"
-                   "Total +2 or more = BUY.  -2 or less = SELL.  Else STAY OUT.")),
-    (10, dict(heading="python run.py today", text=run("today"), mono=True)),
-    (10, dict(heading="python run.py explain 2024-06-04", text=run("explain", "2024-06-04"), mono=True)),
-    (9, dict(heading="Risk rules",
-             text="1.5% of equity planned loss per trade\nStop 2.5 ATR, trailing 3 ATR, leverage at most 2x\n"
-                  "+4% month: stop for the month.  -4% month: stop for the month.\n15% drawdown: kill switch\n"
-                  "Costs, slippage, monthly roll and carry included")),
-    (12, dict(heading="Unseen test, 2023-2026", image=charts[4],
-              text="Blue: our system.  Red: version 1 with shorts.  Grey: buy and hold.")),
-    (12, dict(heading="All periods", text=rows, mono=True)),
-    (12, dict(heading="What we learned",
-              text=f"No convincing edge: beat {R['test']['beats_random']:.0%} of randomly timed copies on unseen data.\n"
-                   "Version 1 lost money shorting, so SELL now means exit to cash.\n"
-                   "VIX hurt results in every period.\nThe factors overlap, so five votes are not five opinions.\n"
-                   "We report this openly instead of tuning until it looks good.")),
-]
-
-if not shutil.which("ffmpeg"):
-    sys.exit("ffmpeg is not installed.")
-with tempfile.TemporaryDirectory() as tmp:
-    listing = []
-    for i, (seconds, kwargs) in enumerate(SLIDES):
-        slide(f"{tmp}/{i}.png", **kwargs)
-        listing.append(f"file '{i}.png'\nduration {seconds}")
-    listing.append(f"file '{len(SLIDES) - 1}.png'")
-    Path(tmp, "list.txt").write_text("\n".join(listing))
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-i", f"{tmp}/list.txt",
-                    "-vf", "fps=10,format=yuv420p", "-c:v", "libx264",
-                    str(ROOT / "docs" / "demo.mp4")], check=True)
+if __name__ == "__main__":
+    main()
