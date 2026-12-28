@@ -1,0 +1,21 @@
+Rules frozen before the first run of the 2023-2026 test period.
+Sun Dec 27 19:20:53 IST 2026
+640b2289841af16b2ba71c50079c85727f1f2f334b33ad091bacb9efa2cb1b65  tds/config.py
+7a440a3849e4ce686193cb944bdb2f98fe50db0d811029b19938f617db07e1e2  tds/factors.py
+6e93e8fa2784521f365a530dfb7bae2d109fabd909085a09c7a661a4f0f3e58d  tds/engine.py
+d173048a0cf7c2c3a2f3c923c0435cffe224b90579f3a6d49c0552fce0b000f8  tds/backtest.py
+
+After the test run, backtest.py was reorganised into smaller functions for readability.
+Trades and daily decisions were compared before and after: same (differences below 1e-15).
+Sun Dec 27 19:58:42 IST 2026
+52de7e04b91ab6bdbb8b6f5cca9010f3af0328009ed8a178e3a1f6ddcfa93cf0  tds/backtest.py
+
+Later bug fixes (found by review, after the test had been run):
+ - no roll fee on a position that closes at the same open
+ - carry charged only for nights actually held
+Test-period total return was +3.3% before and after. The hashes above describe the earlier files.
+This record is self-written; it is not independent proof of timing.
+
+Rule change after the test had been seen: position size now counts fees and slippage inside
+the 1.5% risk budget (config "size_includes_costs"). Unseen total return +3.3% -> +2.4%.
+Set it to False to reproduce the earlier sizing.

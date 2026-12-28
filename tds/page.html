@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NIFTY five-factor decisions</title>
+<meta name="claude:search" content="A historical simulation that says buy, sell or stay out on the NIFTY 50 index. Pick a date to see how five factors voted, compare backtest results with buy and hold, and read the risk rules and trade list. Hackathon trading dashboard, not investment advice.">
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#14202e;--mute:#5b6878;--line:#dde3ea;--accent:#1f5fbf;--up:#0f7b4f;--down:#b42b32}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f141b;--card:#18202a;--ink:#e8edf3;--mute:#99a6b6;--line:#2b3644;--accent:#6ea8ff;--up:#46c98f;--down:#ff7a80}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f141b;--card:#18202a;--ink:#e8edf3;--mute:#99a6b6;--line:#2b3644;--accent:#6ea8ff;--up:#46c98f;--down:#ff7a80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:980px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:24px;margin:0}h2{font-size:17px;margin:0 0 10px}.mute{color:var(--mute)}
+nav,.bar{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+button,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 12px}
+button{cursor:pointer}button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--card)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:12px 0}
+.verdict{display:flex;flex-wrap:wrap;gap:20px;align-items:center}
+#verdict{font-size:44px;font-weight:800;line-height:1.1}
+.BUY{color:var(--up)}.SELL{color:var(--down)}.OUT{color:var(--mute)}
+.meter{display:grid;grid-template-columns:repeat(11,18px);gap:3px}
+.meter i{height:26px;border-radius:3px;background:var(--line)}.meter i.zero{height:34px;margin-top:-4px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
+td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:600}
+.pill{display:inline-block;min-width:36px;text-align:center;border:1px solid currentColor;border-radius:99px;font-weight:700}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:10px}.tile b{display:block;font-size:20px}
+svg{width:100%;height:auto;display:block}svg text{fill:var(--mute);font-size:11px}
+section[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>NIFTY 50: buy, sell or stay out?</h1>
+<div class="mute">Five factors, one decision each evening. Historical simulation on daily data to 24 December 2026. Not live and not investment advice.</div>
+<nav id="tabs"></nav>
+
+<section id="decision">
+  <div class="bar">
+    <input type="date" id="date" aria-label="Date"><button id="prev">Previous day</button><button id="next">Next day</button>
+    <button data-d="2020-03-12">March 2020 crash</button><button data-d="2024-06-04">2024 election result</button><button id="latest">Latest</button>
+  </div>
+  <div class="card verdict"><div><div class="mute" id="when"></div><div id="verdict"></div></div>
+    <div><div class="meter" id="meter" role="img"></div><div class="mute" id="score"></div></div>
+    <div class="mute" id="action"></div></div>
+  <div class="card"><h2>Why</h2><div class="scroll"><table><tbody id="votes"></tbody></table></div></div>
+  <div class="card"><h2>NIFTY, 120 trading days to this date</h2><div id="price"></div><div class="mute">Dots mark days the backtest held a long position.</div></div>
+</section>
+
+<section id="results" hidden>
+  <div class="bar" id="periods"></div>
+  <div class="card"><h2>Account value, start = 100</h2><div id="equity"></div>
+    <div><span style="color:var(--accent)">&#9644; Our system</span> &nbsp; <span class="mute">&#9644; Buy and hold NIFTY</span></div></div>
+  <div class="card scroll"><table><thead><tr><th></th><th>Our system</th><th>Buy and hold</th></tr></thead><tbody id="stats"></tbody></table></div>
+  <div class="card tiles" id="facts"></div>
+  <div class="card"><h2>Every trade in this period</h2><div class="scroll" style="max-height:320px;overflow-y:auto"><table><thead><tr><th>Entry</th><th>Exit</th><th>Lots</th><th>Profit (Rs)</th><th>Exit reason</th></tr></thead><tbody id="trades"></tbody></table></div></div>
+</section>
+
+<section id="factors" hidden>
+  <div class="card scroll"><h2>Why these five factors</h2><table><thead><tr><th>Factor</th><th>Why chosen</th><th>What the data said</th></tr></thead><tbody id="why"></tbody></table></div>
+  <div class="card scroll"><h2>Sharpe ratio when one factor is removed</h2><table><thead id="abhead"></thead><tbody id="ablation"></tbody></table><div class="mute">A higher number than "all five" means the removed factor hurt.</div></div>
+</section>
+
+<section id="risk" hidden>
+  <div class="card"><h2>Rules</h2><table><tbody>
+    <tr><th>Enter</th><td>Score +2 or more, at the next day's open. No short positions.</td></tr>
+    <tr><th>Exit</th><td>Score 0 or lower, stop-loss, trailing stop, or a limit below.</td></tr>
+    <tr><th>Size</th><td>Planned loss at the stop, with fees and slippage, at most 1.5% of the account. Leverage at most 2x.</td></tr>
+    <tr><th>Stop</th><td>2.5 times average daily range, trailing at 3 times.</td></tr>
+    <tr><th>Month</th><td>At +4% or -4%, close and wait for the next month.</td></tr>
+    <tr><th>Overall</th><td>A 15% fall from the peak stops the system.</td></tr></tbody></table></div>
+  <div class="card"><h2>What these rules cannot do</h2>A market that opens far beyond the stop causes a larger loss than planned. The simulation uses the index in place of futures prices, and today's large companies for breadth. No period shows a proven edge.</div>
+</section>
+</main>
+<script>
+const D=__DATA__, R=D.rows, $=id=>document.getElementById(id);
+const sign=v=>(v>0?"+":"")+v, tone=v=>v>0?"BUY":v<0?"SELL":"OUT";
+const row=(cells,tag="td")=>"<tr>"+cells.map(c=>`<${tag}>${c}</${tag}>`).join("")+"</tr>";
+let day=R.length-1, period=2;
+
+function chart(el,series,labels,dots){
+  const all=series.flatMap(s=>s.v), lo=Math.min(...all), hi=Math.max(...all), n=series[0].v.length;
+  const x=i=>52+i*(700/Math.max(1,n-1)), y=v=>210-(v-lo)/(hi-lo||1)*195;
+  let out=`<svg viewBox="0 0 760 240" role="img" aria-label="Line chart">`;
+  for(const v of [lo,(lo+hi)/2,hi]) out+=`<line x1="52" x2="752" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="0" y="${y(v)+4}">${Math.round(v).toLocaleString("en-IN")}</text>`;
+  for(const s of series) out+=`<polyline fill="none" stroke="${s.c}" stroke-width="2" points="${s.v.map((v,i)=>x(i)+","+y(v)).join(" ")}"/>`;
+  if(dots) series[0].v.forEach((v,i)=>{if(dots[i])out+=`<circle cx="${x(i)}" cy="${y(v)}" r="2.6" fill="var(--up)"/>`});
+  el.innerHTML=out+`<text x="52" y="234">${labels[0]}</text><text x="752" y="234" text-anchor="end">${labels[1]}</text></svg>`;
+}
+
+function showDay(){
+  const [date,close,score,decision,votes,why,pos]=R[day];
+  $("date").value=date;
+  $("when").textContent=`After the close on ${date} · NIFTY ${close.toLocaleString("en-IN")}`;
+  $("verdict").textContent=decision;
+  $("verdict").className=decision=="BUY"?"BUY":decision=="SELL"?"SELL":"OUT";
+  $("meter").innerHTML=Array.from({length:11},(_,k)=>{const v=k-5, on=v&&(score>0?v>0&&v<=score:v<0&&v>=score);
+    return `<i class="${v?"":"zero"}" style="${on?`background:var(--${score>0?"up":"down"})`:""}"></i>`}).join("");
+  $("meter").setAttribute("aria-label",`Score ${score} on a scale of -5 to +5`);
+  $("score").textContent=`Score ${sign(score)} (scale -5 to +5)`;
+  $("action").textContent={BUY:"Buy at the next open, unless a risk limit is active.",SELL:"Exit at the next open and hold cash.","STAY OUT":"Open nothing new."}[decision]+
+    ` Backtest position that day: ${pos>0?"long":"none"}.`;
+  $("votes").innerHTML=D.names.map((n,k)=>row([n,`<span class="pill ${tone(votes[k])}">${sign(votes[k])}</span>`,why[k]])).join("");
+  const view=R.slice(Math.max(0,day-119),day+1);
+  chart($("price"),[{v:view.map(r=>r[1]),c:"var(--accent)"}],[view[0][0],date],view.map(r=>r[6]>0));
+}
+
+function showPeriod(){
+  const p=D.periods[period];
+  [...$("periods").children].forEach((b,i)=>b.setAttribute("aria-pressed",i==period));
+  chart($("equity"),[{v:p.curve.map(c=>c[1]),c:"var(--accent)"},{v:p.curve.map(c=>c[2]),c:"var(--mute)"}],[p.curve[0][0],p.curve.at(-1)[0]]);
+  $("stats").innerHTML=p.stats.map(s=>row(s)).join("");
+  $("facts").innerHTML=p.facts.map(f=>`<div class="tile"><span class="mute">${f[0]}</span><b>${f[1]}</b></div>`).join("");
+  $("trades").innerHTML=p.trades.map(t=>row([t[0],t[1],t[2],`<span class="${tone(t[3])}">${t[3].toLocaleString("en-IN")}</span>`,t[4]])).join("");
+}
+
+function go(date){const k=R.findLastIndex(r=>r[0]<=date); day=k<0?0:k; showDay();}
+function tab(name){
+  for(const s of document.querySelectorAll("section")) s.hidden=s.id!=name;
+  [...$("tabs").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.tab==name));
+}
+for(const [id,label] of [["decision","Decision"],["results","Backtest results"],["factors","Factors"],["risk","Risk rules"]]){
+  const b=document.createElement("button"); b.textContent=label; b.dataset.tab=id;
+  b.onclick=()=>{tab(id); history.replaceState(null,"","#"+id)}; $("tabs").append(b);
+}
+D.periods.forEach((p,i)=>{const b=document.createElement("button"); b.textContent=p.name; b.onclick=()=>{period=i;showPeriod()}; $("periods").append(b);});
+$("why").innerHTML=D.reasons.map(r=>row(r)).join("");
+$("abhead").innerHTML=row(["Removed",...D.periods.map(p=>p.name)],"th");
+$("ablation").innerHTML=row(["Nothing (all five)",...D.periods.map(p=>p.all.toFixed(2))])+
+  D.names.map((n,k)=>row([n,...D.periods.map(p=>p.without[k][1].toFixed(2))])).join("");
+$("date").onchange=e=>e.target.value&&go(e.target.value);
+$("prev").onclick=()=>{day=Math.max(0,day-1);showDay()};
+$("next").onclick=()=>{day=Math.min(R.length-1,day+1);showDay()};
+$("latest").onclick=()=>{day=R.length-1;showDay()};
+document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>go(b.dataset.d));
+showDay(); showPeriod();
+tab(["results","factors","risk"].includes(location.hash.slice(1))?location.hash.slice(1):"decision");
+</script>
+</body>
+</html>
